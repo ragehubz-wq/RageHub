@@ -4822,8 +4822,10 @@ WindowObj.KeybindList = {
 }
 
 local SpecPanel, SpecRows = MakeOverlayPanel("Spectators", OV.icons.eye, "Spectators")
-local specEnabled = true
-local specAuto = true
+-- Spectators overlay removed/disabled per request
+local specEnabled = false
+local specAuto = false
+SpecPanel.Visible = false
 local specList = {}
 local specRowCache = {}
 
@@ -4866,7 +4868,7 @@ local function RefreshSpectatorOverlay()
 	if not SpecPanel.Parent then return end
 	local menuShown = WindowObj._menuOpen
 	if menuShown == nil then menuShown = MainFrame.Visible end
-	local target = specEnabled and not WindowObj._loaderActive and (menuShown or #specList > 0)
+	local target = false -- spectators disabled
 	local entries = {}
 	for i, person in ipairs(specList) do
 		entries[i] = { id = tostring(person.id) .. ":" .. person.name, sig = "", data = person }
@@ -4965,7 +4967,7 @@ end
 WindowObj.SpectatorList = {
 	frame = SpecPanel,
 	setEnabled = function(enabled)
-		specEnabled = enabled == true
+		specEnabled = false -- forced off
 		RefreshSpectatorOverlay()
 	end,
 	refresh = function()
@@ -4974,16 +4976,19 @@ WindowObj.SpectatorList = {
 	end,
 }
 function WindowObj:SetSpectators(list)
+	-- Spectators UI removed: keep API for compatibility but never show panel
+	specEnabled = false
 	specAuto = false
 	specList = NormalizeSpectatorList(list)
 	RefreshSpectatorOverlay()
 	return SpecPanel
 end
 function WindowObj:SetSpectatorsAuto(enabled)
-	specAuto = enabled == true
-	if specAuto then UpdateAutoSpectators() end
+	-- Spectators UI removed: ignore enable requests
+	specEnabled = false
+	specAuto = false
 	RefreshSpectatorOverlay()
-	return specAuto
+	return false
 end
 
 MainFrame:GetPropertyChangedSignal("Visible"):Connect(function()
@@ -5392,7 +5397,7 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 			end
 		end
 
-		local menuBind = Enum.KeyCode.Z
+		local menuBind = Enum.KeyCode.Insert
 		local menuBindProxy = function(key)
 			if key == nil then return menuBind end
 			menuBind = key
@@ -5909,7 +5914,6 @@ AddProfileDisplayRow(50, "Units", "Units", "Auto", Library.ProfileIcons.units, "
 AddProfileDisplayRow(70, "SafeMode", "Safe Mode", "Automatic", Library.ProfileIcons.safeMode, "arrow")
 AddProfileDisplayRow(60, "Theme", "Theme", "Dark", "rbxassetid://10734974297", "arrow")
 -- About and Chat have no chevron in the reference.
-AddProfileDisplayRow(90, "About", "About", nil, Library.ProfileIcons.about, "plain")
 AddProfileDisplayRow(100, "Unload", "Unload", nil, "rbxassetid://10734930466", "plain")
 -- Profile rows are live: arrow rows open a choice list on their value,
 -- switches toggle, About/Chat fire an action. Values are readable through
@@ -6003,7 +6007,7 @@ do
 		end
 	end
 
-	for _, key in ipairs({ "About", "Unload" }) do
+	for _, key in ipairs({ "Unload" }) do
 		local row = SettingsContainer:FindFirstChild("Profile_" .. key)
 		local label = row and row:FindFirstChild("ProfileLabel")
 		if row and label then
@@ -6014,11 +6018,6 @@ do
 					WindowObj:Unload()
 				elseif type(WindowObj._onProfileAction) == "function" then
 					InvokeCallback(WindowObj._onProfileAction, key)
-				elseif key == "About" then
-					-- Links: clicking one copies it (executors expose setclipboard).
-					openChoiceList(label, { "t.me/neverlosewtf", "t.me/shizukuscripts" }, nil, function(choice)
-						if type(setclipboard) == "function" then pcall(setclipboard, "https://" .. tostring(choice)) end
-					end)
 				end
 			end)
 		end
