@@ -9008,17 +9008,20 @@ Line9.Parent = MainFrame
 			Tween(MainFrame, { BackgroundTransparency = 1 }, dur, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
 			Tween(MainFrame, { Size = windowAnimSize }, dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
 			local closeToken = AcrylicBlur._toggleToken and AcrylicBlur._toggleToken() or 0
-			task.delay(dur + 0.02, function()
-				-- Abort if user already reopened (or another toggle happened)
+			task.delay(dur + 0.05, function()
+				-- Abort if user already reopened (token changed) or state is open
 				if guiOpen then return end
 				if AcrylicBlur._toggleToken and AcrylicBlur._toggleToken() ~= closeToken then return end
-				-- Plates close only once everything has faded with the window.
+				if MainFrame.Visible and guiOpen then return end
 				HideAllPopupsNow(true)
 				if ConfigMainFrame then ConfigMainFrame.Visible = false end
 				if WindowSettingsFrame then WindowSettingsFrame.Visible = false end
 				if Save then Save.Visible = false end
 				if RecentlyDeletedPanel then RecentlyDeletedPanel.Visible = false end
-				MainFrame.Visible = false
+				-- Only hide if we are still in the closed state for this token
+				if not guiOpen and (not AcrylicBlur._toggleToken or AcrylicBlur._toggleToken() == closeToken) then
+					MainFrame.Visible = false
+				end
 				MainFrame.Size = windowTargetSize
 				if WindowObj._menuRestPos then MainFrame.Position = WindowObj._menuRestPos end
 				if part then
@@ -9059,66 +9062,121 @@ Line9.Parent = MainFrame
 		end
 	end
 
-	-- Debounce + generation token: one Insert press must not open-then-close.
-	-- Fast double InputBegan (executors / key repeat) used to flip guiOpen twice
-	-- inside the same frame and leave the menu closed after a flash.
+	-- ============================================================
+	-- HARDENED MENU TOGGLE (singleton)
+	-- Problem fixed: Insert opened for ~1s then closed because
+	--  (1) double InputBegan handlers when the lib was required twice
+	--  (2) a pending close task.delay still ran after a reopen
+	--  (3) flip-toggle without a lock during the open/close animation
+	-- ============================================================
 	local _toggleToken = 0
 	local _lastToggleAt = 0
-	AcrylicBlur.toggleGui = function(forceState)
-		local now = os.clock()
-		-- Ignore accidental double fires within the animation window.
-		if forceState == nil and (now - _lastToggleAt) < 0.35 then
-			return
-		end
-		_lastToggleAt = now
-		_toggleToken = _toggleToken + 1
-		local myToken = _toggleToken
+	local _animLockUntil = 0
 
-		if forceState == true then
-			guiOpen = true
-		elseif forceState == false then
-			guiOpen = false
-		else
-			guiOpen = not guiOpen
-		end
-
+	local function refreshToggleLabel()
 		local bindName = "Insert"
 		pcall(function()
 			if menuBind and menuBind.Name then bindName = menuBind.Name end
 		end)
 		ToggleBtn.Text = guiOpen and ("Close [" .. bindName .. "]") or ("Open  [" .. bindName .. "]")
 		Tween(ToggleBtn, {
-			BackgroundColor3 = guiOpen and Color3.fromRGB(17, 19, 27) or Color3.fromRGB(33,37,53)
+			BackgroundColor3 = guiOpen and Color3.fromRGB(17, 19, 27) or Color3.fromRGB(33, 37, 53)
 		}, 0.1)
+	end
 
-		if guiOpen then
-			if Save then Save.Visible = true end
-			if AcrylicBlur.Signal then
-				pcall(function() AcrylicBlur.Signal:Disconnect() end)
-				AcrylicBlur.Signal = nil
-			end
-			if AcrylicBlur._forceKey then AcrylicBlur._forceKey() end
-			AcrylicBlur.Signal = game:GetService("RunService").RenderStepped:Connect(AcrylicBlur.Update)
-			task.defer(function()
-				if myToken ~= _toggleToken then return end
-				if AcrylicBlur.Update then pcall(AcrylicBlur.Update) end
-			end)
-		else
-			if AcrylicBlur.Signal then
-				AcrylicBlur.Signal:Disconnect()
-				AcrylicBlur.Signal = nil
-			end
+	local function applyOpenSideEffects(myToken)
+		if Save then Save.Visible = true end
+		MainFrame.Visible = true
+		if AcrylicBlur.Signal then
+			pcall(function() AcrylicBlur.Signal:Disconnect() end)
+			AcrylicBlur.Signal = nil
 		end
-		AnimateWindow(guiOpen)
+		if AcrylicBlur._forceKey then AcrylicBlur._forceKey() end
+		AcrylicBlur.Signal = game:GetService("RunService").RenderStepped:Connect(AcrylicBlur.Update)
+		task.defer(function()
+			if myToken ~= _toggleToken then return end
+			if AcrylicBlur.Update then pcall(AcrylicBlur.Update) end
+		end)
+	end
+
+	local function applyCloseSideEffects()
+		if AcrylicBlur.Signal then
+			pcall(function() AcrylicBlur.Signal:Disconnect() end)
+			AcrylicBlur.Signal = nil
+		end
+	end
+
+	-- forceState: true = open, false = close, nil = toggle
+	AcrylicBlur.toggleGui = function(forceState)
+		local now = os.clock()
+
+		-- Decide desired state first
+		local wantOpen
+		if forceState == true then
+			wantOpen = true
+		elseif forceState == false then
+			wantOpen = false
+		else
+			-- During animation lock, ignore extra key presses entirely
+			if now < _animLockUntil then
+				return
+			end
+			-- Extra safety debounce for double InputBegan
+			if (now - _lastToggleAt) < 0.4 then
+				return
+			end
+			wantOpen = not guiOpen
+		end
+
+		-- Already in the requested state → do nothing (prevents open→close flash)
+		if wantOpen == guiOpen and forceState == nil then
+			return
+		end
+		-- Even with forceState, skip no-op opens/closes except first loader open
+		if wantOpen == guiOpen and MainFrame.Visible == wantOpen then
+			return
+		end
+
+		_lastToggleAt = now
+		_toggleToken = _toggleToken + 1
+		local myToken = _toggleToken
+		guiOpen = wantOpen
+		WindowObj._menuOpen = wantOpen
+		-- Lock for the full open/close animation so a second Insert cannot flip it
+		_animLockUntil = now + (wantOpen and 0.45 or 0.35)
+
+		refreshToggleLabel()
+
+		if wantOpen then
+			applyOpenSideEffects(myToken)
+		else
+			applyCloseSideEffects()
+		end
+		AnimateWindow(wantOpen)
 	end
 	AcrylicBlur._toggleToken = function() return _toggleToken end
+	AcrylicBlur.isOpen = function() return guiOpen end
 
-	ToggleBtn.MouseButton1Click:Connect(AcrylicBlur.toggleGui)
+	-- Toggle button (hidden; kept for scripts)
+	if not ToggleBtn:GetAttribute("NLToggleBound") then
+		ToggleBtn:SetAttribute("NLToggleBound", true)
+		ToggleBtn.MouseButton1Click:Connect(function()
+			AcrylicBlur.toggleGui()
+		end)
+	end
 
-	UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	-- SINGLETON keyboard handler: disconnect any previous menu bind connection
+	-- so requiring the library twice never stacks two Insert listeners.
+	if Library._menuKeyConn then
+		pcall(function() Library._menuKeyConn:Disconnect() end)
+		Library._menuKeyConn = nil
+	end
+	Library._menuKeyConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then return end
 		if UserInputService:GetFocusedTextBox() then return end
-		if input.KeyCode == Enum.KeyCode.Escape and guiOpen then
+		local key = input.KeyCode
+		if key == Enum.KeyCode.Escape then
+			if not guiOpen then return end
 			if #_openPopups > 0 then
 				CloseAllPopupsExcept(nil)
 			else
@@ -9126,11 +9184,11 @@ Line9.Parent = MainFrame
 			end
 			return
 		end
-		if menuBind and input.KeyCode == menuBind then
-			-- Single authoritative toggle; debounce inside toggleGui prevents open-flash-close
+		if menuBind and key == menuBind then
 			AcrylicBlur.toggleGui()
 		end
 	end)
+
 
 	if Library.ShowLoader ~= false then
 		-- The loader toast opens the window when it finishes (see below).
