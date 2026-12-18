@@ -9007,8 +9007,11 @@ Line9.Parent = MainFrame
 			WindowObj._fadeTree(MainFrame, false, dur)
 			Tween(MainFrame, { BackgroundTransparency = 1 }, dur, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
 			Tween(MainFrame, { Size = windowAnimSize }, dur, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			local closeToken = AcrylicBlur._toggleToken and AcrylicBlur._toggleToken() or 0
 			task.delay(dur + 0.02, function()
+				-- Abort if user already reopened (or another toggle happened)
 				if guiOpen then return end
+				if AcrylicBlur._toggleToken and AcrylicBlur._toggleToken() ~= closeToken then return end
 				-- Plates close only once everything has faded with the window.
 				HideAllPopupsNow(true)
 				if ConfigMainFrame then ConfigMainFrame.Visible = false end
@@ -9056,42 +9059,75 @@ Line9.Parent = MainFrame
 		end
 	end
 
-	AcrylicBlur.toggleGui = function()
-    guiOpen = not guiOpen
-    ToggleBtn.Text = guiOpen and "Close [RShift]" or "Open  [RShift]"
-    Tween(ToggleBtn, {
-        BackgroundColor3 = guiOpen and Color3.fromRGB(17, 19, 27) or Color3.fromRGB(33,37,53)
-    }, 0.1)
-    	if guiOpen then
-        if Save then Save.Visible = true end
-        if AcrylicBlur.Signal then
-            pcall(function() AcrylicBlur.Signal:Disconnect() end)
-            AcrylicBlur.Signal = nil
-        end
-        if AcrylicBlur._forceKey then AcrylicBlur._forceKey() end
-        AcrylicBlur.Signal = game:GetService("RunService").RenderStepped:Connect(AcrylicBlur.Update)
-        -- Immediate rebuild so the glass matches the frame on the first frame after open
-        task.defer(function()
-            if AcrylicBlur.Update then pcall(AcrylicBlur.Update) end
-        end)
-    else
-        if AcrylicBlur.Signal then
-            AcrylicBlur.Signal:Disconnect()
-            AcrylicBlur.Signal = nil
-        end
-    end
-    AnimateWindow(guiOpen)
-end
+	-- Debounce + generation token: one Insert press must not open-then-close.
+	-- Fast double InputBegan (executors / key repeat) used to flip guiOpen twice
+	-- inside the same frame and leave the menu closed after a flash.
+	local _toggleToken = 0
+	local _lastToggleAt = 0
+	AcrylicBlur.toggleGui = function(forceState)
+		local now = os.clock()
+		-- Ignore accidental double fires within the animation window.
+		if forceState == nil and (now - _lastToggleAt) < 0.35 then
+			return
+		end
+		_lastToggleAt = now
+		_toggleToken = _toggleToken + 1
+		local myToken = _toggleToken
+
+		if forceState == true then
+			guiOpen = true
+		elseif forceState == false then
+			guiOpen = false
+		else
+			guiOpen = not guiOpen
+		end
+
+		local bindName = "Insert"
+		pcall(function()
+			if menuBind and menuBind.Name then bindName = menuBind.Name end
+		end)
+		ToggleBtn.Text = guiOpen and ("Close [" .. bindName .. "]") or ("Open  [" .. bindName .. "]")
+		Tween(ToggleBtn, {
+			BackgroundColor3 = guiOpen and Color3.fromRGB(17, 19, 27) or Color3.fromRGB(33,37,53)
+		}, 0.1)
+
+		if guiOpen then
+			if Save then Save.Visible = true end
+			if AcrylicBlur.Signal then
+				pcall(function() AcrylicBlur.Signal:Disconnect() end)
+				AcrylicBlur.Signal = nil
+			end
+			if AcrylicBlur._forceKey then AcrylicBlur._forceKey() end
+			AcrylicBlur.Signal = game:GetService("RunService").RenderStepped:Connect(AcrylicBlur.Update)
+			task.defer(function()
+				if myToken ~= _toggleToken then return end
+				if AcrylicBlur.Update then pcall(AcrylicBlur.Update) end
+			end)
+		else
+			if AcrylicBlur.Signal then
+				AcrylicBlur.Signal:Disconnect()
+				AcrylicBlur.Signal = nil
+			end
+		end
+		AnimateWindow(guiOpen)
+	end
+	AcrylicBlur._toggleToken = function() return _toggleToken end
 
 	ToggleBtn.MouseButton1Click:Connect(AcrylicBlur.toggleGui)
 
 	UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then return end
-		if input.KeyCode == Enum.KeyCode.Escape and guiOpen and not UserInputService:GetFocusedTextBox() then
-			if #_openPopups > 0 then CloseAllPopupsExcept(nil) else AcrylicBlur.toggleGui() end
+		if UserInputService:GetFocusedTextBox() then return end
+		if input.KeyCode == Enum.KeyCode.Escape and guiOpen then
+			if #_openPopups > 0 then
+				CloseAllPopupsExcept(nil)
+			else
+				AcrylicBlur.toggleGui(false)
+			end
 			return
 		end
 		if menuBind and input.KeyCode == menuBind then
+			-- Single authoritative toggle; debounce inside toggleGui prevents open-flash-close
 			AcrylicBlur.toggleGui()
 		end
 	end)
@@ -9271,7 +9307,8 @@ if Library.ShowLoader ~= false then task.spawn(function()
 	toast:Destroy()
 	WindowObj._loaderActive = false
 	if WindowObj._mobileToggle then WindowObj._mobileToggle.Visible = true end
-	if AcrylicBlur.toggleGui then AcrylicBlur.toggleGui() end
+	-- Force open after loader (never toggle: if something left it open, stay open)
+	if AcrylicBlur.toggleGui then AcrylicBlur.toggleGui(true) end
 	if WindowObj._autoLoad then task.defer(WindowObj._autoLoad) end
 	if watermarkFrame and WindowObj.Watermark.applyLayout then WindowObj.Watermark.applyLayout(nil, nil) end
 	if WindowObj.KeybindList then WindowObj.KeybindList.refresh() end
