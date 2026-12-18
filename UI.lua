@@ -160,8 +160,21 @@ local LoadAcrylic = function()
 		local Update = function()
 			local camera = workspace.CurrentCamera
 			if not frame.Parent or not camera or not camera.Parent then return end
+			-- When the menu is hidden the AbsoluteSize can be stale or zero. Collapse
+			-- the glass so a previous tall strip never stays visible after toggle.
+			if not frame.Visible then
+				BlockMesh.Scale = Vector3.new(0.01, 0.01, 0.01)
+				Part.Transparency = 1
+				lastKey = nil
+				return
+			end
 			local absSize = frame.AbsoluteSize
-			if absSize.X <= 0 or absSize.Y <= 0 then return end
+			if absSize.X <= 0 or absSize.Y <= 0 then
+				BlockMesh.Scale = Vector3.new(0.01, 0.01, 0.01)
+				Part.Transparency = 1
+				lastKey = nil
+				return
+			end
 			local now = os.clock()
 			if now >= nextQualityCheck then
 				nextQualityCheck = now + 0.5
@@ -203,6 +216,9 @@ local LoadAcrylic = function()
 		end
 
 		C4.Update = Update;
+		C4._forceKey = function()
+			lastKey = nil
+		end
 
 		pcall(function()
 			C4.Signal2 = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
@@ -219,12 +235,21 @@ local LoadAcrylic = function()
 			C4.Update = function() end
 
 			pcall(function()
-				Twen:Create(Part,TweenInfo.new(1),{
+				BlockMesh.Scale = Vector3.new(0.01, 0.01, 0.01)
+				Part.Transparency = 1
+				if DepthOfField and DepthOfField.Parent then
+					-- Only disable if no other acrylics are using the shared effect.
+					DepthOfField.Enabled = false
+				end
+			end)
+			pcall(function()
+				Twen:Create(Part,TweenInfo.new(0.15),{
 					Transparency = 1
 				}):Play()
 			end)
-
-			Part:Destroy()
+			task.delay(0.2, function()
+				pcall(function() Part:Destroy() end)
+			end)
 		end;
 
 		return C4;
@@ -8993,15 +9018,42 @@ Line9.Parent = MainFrame
 				MainFrame.Visible = false
 				MainFrame.Size = windowTargetSize
 				if WindowObj._menuRestPos then MainFrame.Position = WindowObj._menuRestPos end
-				if part then part.Transparency = 1 end
+				if part then
+					part.Transparency = 1
+					local mesh = part:FindFirstChildOfClass("BlockMesh")
+					if mesh then mesh.Scale = Vector3.new(0.01, 0.01, 0.01) end
+				end
 				if dof and #WindowObj._blurs == 0 then dof.Enabled = false end
 			end)
 		end
 		if part then
 			local target = open and (part:GetAttribute("TargetTransparency") or 0.8) or 1
 			Tween(part, { Transparency = target }, dur)
+			if not open then
+				local mesh = part:FindFirstChildOfClass("BlockMesh")
+				if mesh then mesh.Scale = Vector3.new(0.01, 0.01, 0.01) end
+			end
 		end
 		if dof then dof.Enabled = open or #WindowObj._blurs > 0 end
+		-- On open: force a fresh mesh rebuild after the frame becomes visible
+		-- and after the size tween has started, so we never keep a previous
+		-- full-height strip from the closed state.
+		if open and AcrylicBlur then
+			if AcrylicBlur._forceKey then AcrylicBlur._forceKey() end
+			task.defer(function()
+				if AcrylicBlur.Update then pcall(AcrylicBlur.Update) end
+			end)
+			task.delay(0.05, function()
+				if not guiOpen then return end
+				if AcrylicBlur._forceKey then AcrylicBlur._forceKey() end
+				if AcrylicBlur.Update then pcall(AcrylicBlur.Update) end
+			end)
+			task.delay(dur + 0.02, function()
+				if not guiOpen then return end
+				if AcrylicBlur._forceKey then AcrylicBlur._forceKey() end
+				if AcrylicBlur.Update then pcall(AcrylicBlur.Update) end
+			end)
+		end
 	end
 
 	AcrylicBlur.toggleGui = function()
@@ -9016,7 +9068,12 @@ Line9.Parent = MainFrame
             pcall(function() AcrylicBlur.Signal:Disconnect() end)
             AcrylicBlur.Signal = nil
         end
+        if AcrylicBlur._forceKey then AcrylicBlur._forceKey() end
         AcrylicBlur.Signal = game:GetService("RunService").RenderStepped:Connect(AcrylicBlur.Update)
+        -- Immediate rebuild so the glass matches the frame on the first frame after open
+        task.defer(function()
+            if AcrylicBlur.Update then pcall(AcrylicBlur.Update) end
+        end)
     else
         if AcrylicBlur.Signal then
             AcrylicBlur.Signal:Disconnect()
