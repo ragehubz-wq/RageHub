@@ -8810,46 +8810,108 @@ Line9.Parent = MainFrame
 	-- Not shown: RShift toggles the menu; the button stays for scripts.
 	ToggleBtn.Visible = false
 
-	-- Phones have no RShift: a round glass NL button on the left edge opens
-	-- and closes the menu. Drag it to move it; a tap toggles.
-	if WindowObj._mobile then
-		local mobileBtn = New("TextButton", {
-			Name = "MobileToggle", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 14, 0.5, 0), Size = UDim2.fromOffset(48, 48),
-			BackgroundColor3 = Color3.fromRGB(8, 9, 12), BackgroundTransparency = 0.25, Text = "", AutoButtonColor = false,
-			Visible = not WindowObj._loaderActive, ZIndex = Z_BASE + 995,
+	-- Always-on circular "N" launcher (desktop + mobile).
+	-- No keyboard toggle: only this button opens/closes the menu.
+	-- Medium circle, Neverlose dark glass + acrylic, white N, draggable.
+	do
+		local btnSize = 52
+		local nBtn = New("TextButton", {
+			Name = "NeverloseLauncher",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 16, 0.5, 0),
+			Size = UDim2.fromOffset(btnSize, btnSize),
+			BackgroundColor3 = Color3.fromRGB(12, 14, 22),
+			BackgroundTransparency = 0.15,
+			Text = "",
+			AutoButtonColor = false,
+			Visible = not WindowObj._loaderActive,
+			ZIndex = Z_BASE + 995,
 		}, NeverloseCS2)
-		New("UICorner", { CornerRadius = UDim.new(1, 0) }, mobileBtn)
-		Stroke(mobileBtn).Transparency = 0.9
-		local mobileScale = New("UIScale", { Scale = 1 }, mobileBtn)
-		if WindowObj._textLogo then
-			local logo = WindowObj._textLogo(mobileBtn, 16, Z_BASE + 996)
-			if logo then logo.Active = false end
+		New("UICorner", { CornerRadius = UDim.new(1, 0) }, nBtn)
+		local nStroke = Stroke(nBtn)
+		nStroke.Transparency = 0.85
+		nStroke.Color = Color3.fromRGB(78, 139, 255)
+		local nScale = New("UIScale", { Scale = 1 }, nBtn)
+
+		-- Soft inner fill to sell the glass look
+		local inner = New("Frame", {
+			Name = "Inner",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(1, -6, 1, -6),
+			BackgroundColor3 = Color3.fromRGB(18, 20, 30),
+			BackgroundTransparency = 0.35,
+			BorderSizePixel = 0,
+			ZIndex = Z_BASE + 996,
+		}, nBtn)
+		New("UICorner", { CornerRadius = UDim.new(1, 0) }, inner)
+
+		local nLabel = New("TextLabel", {
+			Name = "N",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.new(1, 0, 1, 0),
+			BackgroundTransparency = 1,
+			Text = "N",
+			TextColor3 = Color3.fromRGB(255, 255, 255),
+			TextTransparency = 0,
+			Font = FONT_BOLD,
+			TextScaled = false,
+			TextSize = 22,
+			ZIndex = Z_BASE + 997,
+		}, nBtn)
+
+		-- Acrylic blur behind the circle (same system as the main UI)
+		if WindowObj._attachBlur then
+			pcall(function() WindowObj._attachBlur(nBtn, 14) end)
 		end
-		if WindowObj._attachBlur then WindowObj._attachBlur(mobileBtn, 12) end
+
 		local press, moved
-		mobileBtn.InputBegan:Connect(function(input)
+		nBtn.InputBegan:Connect(function(input)
 			if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
-			press = { point = input.Position, pos = mobileBtn.Position }
+			press = { point = input.Position, pos = nBtn.Position }
 			moved = false
-			Tween(mobileScale, { Scale = 0.9 }, 0.12)
+			Tween(nScale, { Scale = 0.9 }, 0.12, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			Tween(nBtn, { BackgroundTransparency = 0.05 }, 0.12)
 		end)
 		UserInputService.InputChanged:Connect(function(input)
 			if not press then return end
 			if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
 			local d = input.Position - press.point
-			if d.Magnitude > 8 then moved = true end
+			if d.Magnitude > 6 then moved = true end
 			if moved then
-				mobileBtn.Position = UDim2.new(press.pos.X.Scale, press.pos.X.Offset + d.X, press.pos.Y.Scale, press.pos.Y.Offset + d.Y)
+				local cam = workspace.CurrentCamera
+				local vp = cam and cam.ViewportSize or Vector2.new(1920, 1080)
+				local x = press.pos.X.Offset + d.X
+				local y = press.pos.Y.Offset + d.Y
+				-- Keep fully on screen
+				x = math.clamp(x, 4, math.max(4, vp.X - btnSize - 4))
+				y = math.clamp(y, 4 - vp.Y * press.pos.Y.Scale, vp.Y - btnSize - 4 - vp.Y * press.pos.Y.Scale)
+				nBtn.Position = UDim2.new(press.pos.X.Scale, x, press.pos.Y.Scale, y)
 			end
 		end)
 		UserInputService.InputEnded:Connect(function(input)
 			if not press then return end
 			if input.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType ~= Enum.UserInputType.MouseButton1 then return end
 			press = nil
-			Tween(mobileScale, { Scale = 1 }, 0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
-			if not moved and AcrylicBlur.toggleGui then AcrylicBlur.toggleGui() end
+			Tween(nScale, { Scale = 1 }, 0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+			Tween(nBtn, { BackgroundTransparency = 0.15 }, 0.2)
+			if not moved and AcrylicBlur.toggleGui then
+				AcrylicBlur.toggleGui()
+			end
 		end)
-		WindowObj._mobileToggle = mobileBtn
+
+		nBtn.MouseEnter:Connect(function()
+			if Library._hoverBlocked and Library._hoverBlocked(nBtn) then return end
+			Tween(nStroke, { Transparency = 0.55 }, 0.15)
+			Tween(nLabel, { TextTransparency = 0 }, 0.15)
+		end)
+		nBtn.MouseLeave:Connect(function()
+			Tween(nStroke, { Transparency = 0.85 }, 0.18)
+		end)
+
+		WindowObj._mobileToggle = nBtn
+		WindowObj._launcherBtn = nBtn
 	end
 	
 
@@ -9165,27 +9227,18 @@ Line9.Parent = MainFrame
 		end)
 	end
 
-	-- SINGLETON keyboard handler: disconnect any previous menu bind connection
-	-- so requiring the library twice never stacks two Insert listeners.
+	-- NO keyboard toggle. Menu opens/closes ONLY via the circular "N" launcher.
+	-- Disconnect any previous keybind so Insert/RShift from older loads cannot fire.
 	if Library._menuKeyConn then
 		pcall(function() Library._menuKeyConn:Disconnect() end)
 		Library._menuKeyConn = nil
 	end
+	-- Escape still closes open popups/plates, but never the main menu.
 	Library._menuKeyConn = UserInputService.InputBegan:Connect(function(input, gameProcessed)
 		if gameProcessed then return end
 		if UserInputService:GetFocusedTextBox() then return end
-		local key = input.KeyCode
-		if key == Enum.KeyCode.Escape then
-			if not guiOpen then return end
-			if #_openPopups > 0 then
-				CloseAllPopupsExcept(nil)
-			else
-				AcrylicBlur.toggleGui(false)
-			end
-			return
-		end
-		if menuBind and key == menuBind then
-			AcrylicBlur.toggleGui()
+		if input.KeyCode == Enum.KeyCode.Escape and guiOpen and #_openPopups > 0 then
+			CloseAllPopupsExcept(nil)
 		end
 	end)
 
