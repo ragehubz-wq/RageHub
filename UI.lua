@@ -5237,7 +5237,7 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 	UIScale.Scale = 0.9
 	UIScale.Parent = MainFrame
 	local manualScale = 0.9
-	local automaticScale = true
+	local automaticScale = true -- forced Auto (scale UI removed)
 	local syncScaleSelection
 	local applyMainColorProxy
 	local applyLogoProxy
@@ -5319,7 +5319,7 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 		do
 			local header = Instance.new("Frame")
 			header.Name = "ProfileHeader"
-			header.Size = UDim2.new(1, 0, 0, 58)
+			header.Size = UDim2.new(1, 0, 0, 46)
 			header.BackgroundTransparency = 1
 			header.BorderSizePixel = 0
 			header.LayoutOrder = 0
@@ -5349,7 +5349,7 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 			name.BackgroundTransparency = 1
 			name.BorderSizePixel = 0
 			name.Text = tostring(LocalPlayer.Name or "Player")
-			name.TextColor3 = Color3.fromRGB(232, 234, 242)
+			name.TextColor3 = mainColor
 			name.TextSize = 14
 			name.Font = FONT
 			name.TextXAlignment = Enum.TextXAlignment.Left
@@ -5364,7 +5364,8 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 			plan.Size = UDim2.new(1, -56, 0, 14)
 			plan.BackgroundTransparency = 1
 			plan.BorderSizePixel = 0
-			plan.Text = type(daysLeft) == "number" and ("Till: " .. os.date("%B %d %Y", os.time() + daysLeft * 86400)) or "Till: Lifetime"
+			plan.Text = ""
+			plan.Visible = false
 			plan.TextColor3 = Color3.fromRGB(151, 157, 175)
 			plan.TextSize = 12
 			plan.Font = FONT
@@ -5380,7 +5381,8 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 			renew.Size = UDim2.new(1, -56, 0, 14)
 			renew.BackgroundTransparency = 1
 			renew.BorderSizePixel = 0
-			renew.Text = "Renew"
+			renew.Text = ""
+			renew.Visible = false
 			renew.TextColor3 = mainColor
 			renew.TextSize = 12
 			renew.Font = FONT
@@ -5456,6 +5458,8 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 	WSScaleRow.ZIndex = 120
 	WSScaleRow.LayoutOrder = 20
 	WSScaleRow.Parent = SettingsContainer
+	WSScaleRow.Visible = false
+	WSScaleRow.Parent = nil -- removed: Windows/Menu Scale always Auto
 
 	do
 		New("ImageLabel", { Name = "ProfileIcon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 1, Image = Library.ProfileIcons.menuScale, ImageColor3 = Color3.fromRGB(200,200,206), ScaleType = Enum.ScaleType.Fit, ZIndex = 130 }, WSScaleRow)
@@ -5548,6 +5552,8 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 	WSLangRow.ZIndex = 120
 	WSLangRow.LayoutOrder = 10
 	WSLangRow.Parent = SettingsContainer
+	WSLangRow.Visible = false
+	WSLangRow.Parent = nil -- removed: English only
 
 	do
 		New("ImageLabel", { Name = "ProfileIcon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 8, 0.5, 0), Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 1, Image = Library.ProfileIcons.language, ImageColor3 = Color3.fromRGB(200,200,206), ScaleType = Enum.ScaleType.Fit, ZIndex = 130 }, WSLangRow)
@@ -5679,6 +5685,11 @@ UIAspectRatioConstraint.Parent = SettingsArrow
 			end
 			mainColor = c
 			if wsPicker then wsPicker.Set(c) end
+			-- Style accent also recolours the profile name
+			pcall(function()
+				local pn = SettingsContainer:FindFirstChild("ProfileName", true)
+				if pn and pn:IsA("TextLabel") then pn.TextColor3 = c end
+			end)
 		end
 		applyMainColorProxy = wsApplyColor
 		wsPicker.Set(mainColor)
@@ -5908,11 +5919,6 @@ local function AddProfileDisplayRow(order, name, title, value, iconAsset, kind)
 	return row
 end
 
-AddProfileDisplayRow(30, "ESPScale", "ESP Scale", "100%", Library.ProfileIcons.espScale, "arrow")
-AddProfileDisplayRow(40, "WindowsScale", "Windows Scale", "Auto", Library.ProfileIcons.windowsScale, "arrow")
-AddProfileDisplayRow(50, "Units", "Units", "Auto", Library.ProfileIcons.units, "arrow")
-AddProfileDisplayRow(70, "SafeMode", "Safe Mode", "Automatic", Library.ProfileIcons.safeMode, "arrow")
-AddProfileDisplayRow(60, "Theme", "Theme", "Dark", "rbxassetid://10734974297", "arrow")
 -- About and Chat have no chevron in the reference.
 AddProfileDisplayRow(100, "Unload", "Unload", nil, "rbxassetid://10734930466", "plain")
 -- Profile rows are live: arrow rows open a choice list on their value,
@@ -5921,13 +5927,8 @@ AddProfileDisplayRow(100, "Unload", "Unload", nil, "rbxassetid://10734930466", "
 -- Win:OnProfileAction(fn) report changes. Windows Scale really scales the
 -- on-screen overlays (hotkeys, spectators, watermark).
 do
-	local settings = { ESPScale = "100%", WindowsScale = "Auto", Units = "Auto", SafeMode = "Automatic", Theme = "Dark" }
+	local settings = {}
 	local choices = {
-		Theme = { "Dark", "Light" },
-		ESPScale = { "50%", "75%", "100%", "125%", "150%", "200%" },
-		WindowsScale = { "Auto", "75%", "100%", "125%", "150%" },
-		Units = { "Auto", "Metric", "Imperial" },
-		SafeMode = { "Automatic", "Enabled", "Disabled" },
 	}
 	local function notify(key, value)
 		if type(WindowObj._onProfileSetting) == "function" then InvokeCallback(WindowObj._onProfileSetting, key, value) end
@@ -8947,11 +8948,32 @@ Line9.Parent = MainFrame
 			MainFrame.Position = UDim2.new(rest.X.Scale, rest.X.Offset, rest.Y.Scale, rest.Y.Offset + 14)
 			Tween(MainFrame, { Position = rest }, dur, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
 			MainFrame.Visible = true
+			-- Force TreeFaded so _fadeTree always runs a full restore (fast toggle used to leave half-transparent UI).
+			MainFrame:SetAttribute("TreeFaded", true)
 			WindowObj._fadeTree(MainFrame, true, dur)
 			MainFrame.BackgroundTransparency = 1
 			MainFrame.Size = windowAnimSize
 			Tween(MainFrame, { BackgroundTransparency = 0.25 }, dur, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
 			Tween(MainFrame, { Size = windowTargetSize }, dur, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			-- Guarantee a fully-visible menu after the open tween (no stuck 0.5 transparency).
+			task.delay(dur + 0.03, function()
+				if not guiOpen or not MainFrame.Parent then return end
+				MainFrame.BackgroundTransparency = 0.25
+				MainFrame.Size = windowTargetSize
+				MainFrame:SetAttribute("TreeFaded", false)
+				local prefix = "FB_" .. MainFrame.Name .. "_"
+				for _, d in ipairs(MainFrame:GetDescendants()) do
+					pcall(function()
+						for _, prop in ipairs({ "BackgroundTransparency", "TextTransparency", "ImageTransparency", "Transparency" }) do
+							local base = d:GetAttribute(prefix .. prop)
+							if base ~= nil then
+								d[prop] = base
+								d:SetAttribute(prefix .. prop, nil)
+							end
+						end
+					end)
+				end
+			end)
 		else
 			-- Closing sinks 10px while it shrinks and fades; the place is kept.
 			local rest = WindowObj._menuRestPos or MainFrame.Position
